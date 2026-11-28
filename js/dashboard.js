@@ -271,9 +271,10 @@ function loadProjects() {
   });
   renderTagFilters(tagFiltersContainer, allTags);
 
-  const activeProjects = activeTagFilters.size === 0
-    ? activeProjectsAll
-    : activeProjectsAll.filter(p => (p.tags || []).some(t => activeTagFilters.has(t)));
+  const activeProjects = (activeTagFilters.size === 0
+    ? activeProjectsAll.slice()
+    : activeProjectsAll.filter(p => (p.tags || []).some(t => activeTagFilters.has(t))))
+    .sort(compareByPlannedStart);
 
   // Aktív projektek megjelenítése
   if (activeProjectsAll.length === 0) {
@@ -310,6 +311,19 @@ function loadProjects() {
       completedContainer.appendChild(card);
     });
   }
+}
+
+// Rendezés tervezett kezdési időpont szerint (legkorábbi elöl);
+// időpont nélküli projektek a végére, eredeti sorrendjükben
+function compareByPlannedStart(a, b) {
+  const ta = a.plannedStartDate ? new Date(a.plannedStartDate).getTime() : NaN;
+  const tb = b.plannedStartDate ? new Date(b.plannedStartDate).getTime() : NaN;
+  const hasA = !isNaN(ta);
+  const hasB = !isNaN(tb);
+  if (hasA && hasB) return ta - tb;
+  if (hasA) return -1;
+  if (hasB) return 1;
+  return 0;
 }
 
 // Címke-szűrő gombsor renderelése az Aktív projektek fölé
