@@ -236,7 +236,15 @@ function setupDashboardEventListeners() {
 // Épp kiválasztott címke-szűrők (csak a munkamenetre él, nem mentjük)
 let activeTagFilters = new Set();
 
+// Projektlista újrarajzolása animálva (csúszás / beúszás / kiúszás)
 function loadProjects() {
+  Motion.flip(
+    [document.getElementById('active-projects'), document.getElementById('completed-projects'), document.getElementById('tagFilters')],
+    renderProjectsRaw
+  );
+}
+
+function renderProjectsRaw() {
   const projects = getProjects();
 
   // Ha egy projektben már csak kész feladatok maradtak (pl. a hátralévőket
@@ -383,6 +391,7 @@ function createAddProjectTileElement() {
     e.preventDefault();
     showAddProjectModal();
   });
+  btn.setAttribute('data-anim-key', 'tile:add');
   return btn;
 }
 
@@ -404,6 +413,7 @@ function createImportProjectTileElement() {
   };
   btn.addEventListener('click', open);
   btn.addEventListener('touchend', open);
+  btn.setAttribute('data-anim-key', 'tile:import');
   return btn;
 }
 
@@ -731,6 +741,7 @@ function createProjectCardElement(project, isCompleted = false) {
     infoBtn.addEventListener('touchend', toggle); // telefon: koppintásra ki/be
   }
 
+  card.setAttribute('data-anim-key', 'p:' + project.id);
   return card;
 }
 

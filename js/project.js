@@ -7,6 +7,10 @@ let isPaused = false;
 let timerInterval = null;
 let elapsedSeconds = 0;
 let sortable = null;
+let isDraggingTask = false;
+let taskAnimUntil = 0;          // animáció alatt a másodpercenkénti frissítés várjon
+let pendingTaskFlipHint = null; // következő újrarajzolás animációs tippje (honnan, mi kerüljön felülre)
+let lastDragCloneRect = null;   // a húzott másolat utolsó helye (innen csúszik a végleges helyére)
 let projectStartTime = null;
 let projectEndTime = null;
 let pauseStartTime = null;
@@ -831,7 +835,40 @@ function updateRemainingTime() {
 }
 
 // Feladatok betöltése (iOS kompatibilis DOM-alapú verzió)
-function loadTasks() {
+// Másodpercenkénti frissítés futás közben: húzás alatt nem rajzolunk újra
+// (különben megszakadna), a kijelöléseket pedig megőrizzük, hogy a nem futó
+// feladatokat futás közben is lehessen mozgatni/szerkeszteni.
+function refreshTasksLive() {
+  if (isDraggingTask || Date.now() < taskAnimUntil) return;
+  const checkedIds = Array.from(document.querySelectorAll('#tasksList .task-checkbox:checked'))
+    .map(cb => cb.getAttribute('data-task-id'));
+  loadTasks(true, checkedIds);
+}
+
+// Kijelölés visszaállítása (az újrarajzolás részeként, hogy a nyilak
+// megjelenése ne számítson elmozdulásnak)
+function restoreTaskSelection(ids) {
+  if (!ids || ids.length === 0) return;
+  ids.forEach(id => {
+    const cb = document.querySelector(`#tasksList .task-checkbox[data-task-id="${id}"]`);
+    if (cb && !cb.disabled) cb.checked = true;
+  });
+  updateBatchDeleteToolbar();
+}
+
+// Feladatlista újrarajzolása animálva (csúszás / beúszás / kiúszás)
+function loadTasks(fromTick, keepSelectedIds) {
+  const hint = pendingTaskFlipHint;
+  pendingTaskFlipHint = null;
+  if (!fromTick) taskAnimUntil = Date.now() + 350;
+  Motion.flip(
+    [document.getElementById('tasksList'), document.getElementById('completedTasksList')],
+    () => { renderTasksRaw(); restoreTaskSelection(keepSelectedIds); },
+    hint
+  );
+}
+
+function renderTasksRaw() {
   const tasksList = document.getElementById('tasksList');
   const completedTasksList = document.getElementById('completedTasksList');
   const completedSection = document.getElementById('completedTasksSection');
@@ -990,6 +1027,7 @@ function createTaskCardElement(task, index) {
     : 'border-gray-200 dark:border-gray-800'
     }`;
   card.setAttribute('data-task-id', task.id);
+  if (isRunning) card.setAttribute('data-running', 'true');
 
   card.innerHTML = `
     <div class="relative p-4 flex items-center justify-between gap-2 sm:gap-4">
@@ -1154,6 +1192,7 @@ function createBreakCardElement(task, index, isActive) {
       ? 'border-yellow-400 dark:border-yellow-500 bg-yellow-50 dark:bg-yellow-900/20 ring-2 ring-yellow-400/30'
       : 'border-gray-300 dark:border-gray-600 bg-gray-100 dark:bg-gray-800/50');
   card.setAttribute('data-break-card', 'true');
+  card.setAttribute('data-break-for', task.id);
 
   let timeDisplay = '';
   if (isActive) {
@@ -1410,24 +1449,53 @@ function initSortable() {
     animation: 150,
     handle: '.drag-handle',
     draggable: '[data-task-id]',
+    // Saját húzott másolat a böngésző áttetsző húzásképe helyett,
+    // így húzás közben teli (szürke) színe lehet
+    forceFallback: true,
+    fallbackClass: 'task-drag-clone',
+    ghostClass: 'task-drag-ghost',
     filter: function (evt, target) {
       // Szünet kártyák nem mozgathatók
       if (target.hasAttribute('data-break-card')) return true;
-      if (isPlaying) {
-        const taskCards = Array.from(tasksList.querySelectorAll('[data-task-id]'));
-        const runningIndex = taskCards.findIndex(card =>
-          card.querySelector('.border-green-500\\/50')
-        );
-        const draggedIndex = taskCards.indexOf(target);
-        return draggedIndex === runningIndex;
-      }
-      return false;
+      // A futó feladat nem mozgatható
+      const card = target.closest('[data-task-id]');
+      return !!(card && card.hasAttribute('data-running'));
+    },
+    onStart: function () {
+      isDraggingTask = true;
+      lastDragCloneRect = null;
+      // A húzott másolat helyének követése, hogy ledobáskor onnan csússzon tovább
+      const track = function () {
+        if (!isDraggingTask) return;
+        const clone = document.querySelector('.task-drag-clone');
+        if (clone) lastDragCloneRect = clone.getBoundingClientRect();
+        requestAnimationFrame(track);
+      };
+      requestAnimationFrame(track);
+    },
+    onMove: function (evt) {
+      // Futó projektnél a futó feladat elé nem lehet ejteni
+      if (!isPlaying) return true;
+      const minIdx = getMinInsertIndex();
+      if (minIdx <= 0) return true;
+      const related = evt.related;
+      if (!related || !related.hasAttribute('data-task-id')) return true;
+      const cards = Array.from(tasksList.children)
+        .filter(el => el.hasAttribute('data-task-id') && el !== evt.dragged);
+      const relIdx = cards.indexOf(related);
+      if (relIdx < 0) return true;
+      if (relIdx < minIdx - 1) return false;
+      if (relIdx === minIdx - 1 && !evt.willInsertAfter) return false;
+      return true;
     },
     onEnd: function (evt) {
+      isDraggingTask = false;
       // evt.item a ténylegesen mozgatott elem — ebből indulunk ki, nem az
       // evt.oldIndex-ből, mert az a DOM-ban már az ÁTHELYEZÉS UTÁNI állapotra
       // mutatna, ha szünet kártyák is vannak a listában.
       const movedEl = evt.item;
+      const dropRect = lastDragCloneRect;
+      lastDragCloneRect = null;
       if (!movedEl || !movedEl.hasAttribute('data-task-id')) {
         loadTasks();
         return;
@@ -1446,18 +1514,23 @@ function initSortable() {
         return;
       }
 
-      if (isPlaying && oldTaskIndex === currentTaskIndex) {
-        sortable.option('disabled', false);
-        loadTasks();
+      if (isPlaying) {
+        const minIdx = getMinInsertIndex();
+        // A futó feladatot nem mozgatjuk, és elé sem kerülhet semmi
+        if (oldTaskIndex < minIdx) {
+          loadTasks();
+          return;
+        }
+        reorderTasks(oldTaskIndex, Math.max(minIdx, newTaskIndex), taskId, dropRect);
         return;
       }
-      reorderTasks(oldTaskIndex, newTaskIndex);
+      reorderTasks(oldTaskIndex, newTaskIndex, taskId, dropRect);
     }
   });
 }
 
 // Feladatok sorrendjének megváltoztatása
-function reorderTasks(oldIndex, newIndex) {
+function reorderTasks(oldIndex, newIndex, movedId, dropRect) {
   const activeTasks = currentProject.tasks.filter(t => !t.completed);
   if (oldIndex < 0 || oldIndex >= activeTasks.length || newIndex < 0 || newIndex >= activeTasks.length) {
     loadTasks();
@@ -1468,6 +1541,14 @@ function reorderTasks(oldIndex, newIndex) {
 
   const completedTasks = currentProject.tasks.filter(t => t.completed);
   currentProject.tasks = [...activeTasks, ...completedTasks];
+
+  // A ledobott kártya a húzott másolat helyéről, a többi fölött csússzon a helyére
+  if (movedId) {
+    pendingTaskFlipHint = {
+      from: dropRect ? new Map([['t:' + movedId, dropRect]]) : null,
+      raise: new Set(['t:' + movedId])
+    };
+  }
 
   saveCurrentProject();
   loadTasks();
@@ -2344,7 +2425,7 @@ function stopTimer() {
 function updateCurrentTaskProgress() {
   // Ha szünetben vagyunk, csak a szünet kártyáit frissítjük
   if (isOnBreak) {
-    loadTasks();
+    refreshTasksLive();
     updateRemainingTime();
     updateTimeline();
     return;
@@ -2407,7 +2488,7 @@ function updateCurrentTaskProgress() {
   }
 
   // Feladat kártyák frissítése (beleértve a kezdési időket is)
-  loadTasks();
+  refreshTasksLive();
   updateTimeline();
   updateRemainingTime();
   updateProjectProgress();
@@ -3062,62 +3143,14 @@ function moveSelectedTasks(direction) {
   const completedTasks = currentProject.tasks.filter(t => t.completed);
   currentProject.tasks = [...activeTasks, ...completedTasks];
 
-  // Animáció (FLIP): régi pozíciók rögzítése az újrarajzolás előtt
-  const oldTops = getTaskCardTops();
+  // A kijelöltek a többi fölött csússzanak
+  pendingTaskFlipHint = { raise: new Set(selectedIds.map(id => 't:' + id)) };
 
   saveCurrentProject();
-  loadTasks();
+  // Kijelölés visszaállítása, hogy tovább lehessen léptetni
+  loadTasks(false, selectedIds);
   updateTimeline();
   initSortable();
-
-  // Kijelölés visszaállítása, hogy tovább lehessen léptetni
-  selectedIds.forEach(id => {
-    const cb = document.querySelector(`.task-checkbox[data-task-id="${id}"]`);
-    if (cb && !cb.disabled) cb.checked = true;
-  });
-  updateBatchDeleteToolbar();
-
-  animateTaskCardsFrom(oldTops, new Set(selectedIds));
-}
-
-// Feladatkártyák aktuális (látható) függőleges pozíciója, azonosító szerint
-function getTaskCardTops() {
-  const tops = new Map();
-  Array.from(document.getElementById('tasksList').children)
-    .filter(el => el.hasAttribute('data-task-id'))
-    .forEach(el => tops.set(el.getAttribute('data-task-id'), el.getBoundingClientRect().top));
-  return tops;
-}
-
-// A kártyák a régi helyükről csússzanak át az újra
-function animateTaskCardsFrom(oldTops, raisedIds) {
-  const cards = Array.from(document.getElementById('tasksList').children)
-    .filter(el => el.hasAttribute('data-task-id'));
-  const moving = [];
-  cards.forEach(card => {
-    const id = card.getAttribute('data-task-id');
-    if (!oldTops.has(id)) return;
-    const dy = oldTops.get(id) - card.getBoundingClientRect().top;
-    if (Math.abs(dy) < 1) return;
-    card.style.transition = 'none';
-    card.style.transform = `translateY(${dy}px)`;
-    // A kijelöltek a többi fölött csússzanak
-    if (raisedIds.has(id)) card.style.zIndex = '10';
-    moving.push(card);
-  });
-  if (moving.length === 0) return;
-
-  void document.body.offsetHeight; // reflow, hogy a kezdő állapot érvényesüljön
-  moving.forEach(card => {
-    card.style.transition = 'transform 250ms ease-in-out';
-    card.style.transform = '';
-    card.addEventListener('transitionend', function done(e) {
-      if (e.propertyName !== 'transform') return;
-      card.style.transition = '';
-      card.style.zIndex = '';
-      card.removeEventListener('transitionend', done);
-    });
-  });
 }
 
 // Összes feladat kijelölése/kijelölés megszüntetése
