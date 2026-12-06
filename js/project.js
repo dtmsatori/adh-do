@@ -793,7 +793,7 @@ function updateRemainingTime() {
     currentTaskIndex >= activeTasks.length
   ) {
     const totalSeconds = activeTasks.reduce(
-      (sum, task) => sum + task.duration * 60,
+      (sum, task) => sum + taskLeftSeconds(task),
       0
     ) + getTotalBreakSeconds();
     document.getElementById('remainingTime').textContent =
@@ -813,7 +813,7 @@ function updateRemainingTime() {
   if (isOnBreak) {
     // Szünetben: hátralévő szünet + összes aktív feladat + jövőbeli szünetek
     const breakRemaining = Math.max(0, breakDurationSeconds - breakElapsedSeconds);
-    const allTasksSeconds = activeTasks.reduce((sum, task) => sum + task.duration * 60, 0);
+    const allTasksSeconds = activeTasks.reduce((sum, task) => sum + taskLeftSeconds(task), 0);
     // Jövőbeli szünetek (aktív feladatok között, kivéve az utolsó után)
     let futureBreaks = 0;
     for (let i = 0; i < activeTasks.length - 1; i++) {
@@ -824,7 +824,7 @@ function updateRemainingTime() {
     const currentTaskRemainingSeconds = Math.max(0, currentTask.duration * 60 - elapsedSeconds);
     const remainingTasksSeconds = activeTasks
       .slice(currentTaskIndex + 1)
-      .reduce((sum, task) => sum + task.duration * 60, 0);
+      .reduce((sum, task) => sum + taskLeftSeconds(task), 0);
     const remainingBreakSec = getRemainingBreakSeconds();
     totalRemainingSeconds = currentTaskRemainingSeconds + remainingTasksSeconds + remainingBreakSec;
   }
@@ -973,7 +973,7 @@ function createTaskCardElement(task, index) {
       if (isOnBreak) {
         accumulatedSeconds += Math.max(0, breakDurationSeconds - breakElapsedSeconds);
         for (let i = currentTaskIndex; i < index; i++) {
-          accumulatedSeconds += activeTasks[i].duration * 60;
+          accumulatedSeconds += taskLeftSeconds(activeTasks[i]);
           if (i < index - 1) accumulatedSeconds += getBreakDurationForTask(activeTasks[i]);
         }
       } else {
@@ -981,7 +981,7 @@ function createTaskCardElement(task, index) {
         accumulatedSeconds = curTask.duration * 60 - elapsedSeconds;
         accumulatedSeconds += getBreakDurationForTask(curTask);
         for (let i = currentTaskIndex + 1; i < index; i++) {
-          accumulatedSeconds += activeTasks[i].duration * 60;
+          accumulatedSeconds += taskLeftSeconds(activeTasks[i]);
           if (i < index - 1) accumulatedSeconds += getBreakDurationForTask(activeTasks[i]);
         }
       }
@@ -1004,7 +1004,7 @@ function createTaskCardElement(task, index) {
 
     let accumulatedSeconds = 0;
     for (let i = 0; i < index; i++) {
-      accumulatedSeconds += activeTasks[i].duration * 60;
+      accumulatedSeconds += taskLeftSeconds(activeTasks[i]);
       if (i < index - 1 || index < activeTasks.length) {
         accumulatedSeconds += getBreakDurationForTask(activeTasks[i]);
       }
@@ -1030,6 +1030,9 @@ function createTaskCardElement(task, index) {
   if (isRunning) card.setAttribute('data-running', 'true');
 
   card.innerHTML = `
+    ${isRunning
+      ? `<div class="absolute inset-y-0 left-0 pointer-events-none" style="width: ${remainingWidth}%; background-color: ${task.color}; opacity: 0.14;"></div>`
+      : ''}
     <div class="relative p-4 flex items-center justify-between gap-2 sm:gap-4">
       <div class="flex items-center gap-3 flex-1 min-w-0">
         <span class="material-symbols-outlined text-gray-400 dark:text-gray-500 cursor-grab drag-handle ${isRunning ? 'opacity-50 cursor-not-allowed' : ''}">drag_indicator</span>
@@ -1052,8 +1055,18 @@ function createTaskCardElement(task, index) {
       : ''
     }
           ${isRunning
-      ? `<p class="text-sm text-green-600 dark:text-green-400 mt-1 font-semibold">Folyamatban...</p>`
-      : ''
+      ? `<p class="text-sm text-green-600 dark:text-green-400 mt-1 font-semibold">${isPaused ? 'Szüneteltetve' : 'Folyamatban...'}</p>
+          <div class="flex flex-wrap items-center gap-2 mt-2">
+            <button type="button" class="add-time-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-green-800 dark:text-green-300 bg-green-100 dark:bg-green-900/40 hover:bg-green-200 dark:hover:bg-green-800/60 transition-colors" title="5 perc hozzáadása">
+              <span class="material-symbols-outlined text-base">more_time</span>+5 perc
+            </button>
+            <button type="button" class="restart-running-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-orange-700 dark:text-orange-300 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-800/50 transition-colors" title="Feladat újrakezdése">
+              <span class="material-symbols-outlined text-base">restart_alt</span>Újrakezdés
+            </button>
+          </div>`
+      : (task.spentSeconds > 0
+        ? `<p class="text-sm text-amber-600 dark:text-amber-400 mt-1 font-semibold">⏸ Félbehagyva, innen folytatódik</p>`
+        : '')
     }
         </div>
       </div>
@@ -1069,7 +1082,7 @@ function createTaskCardElement(task, index) {
     } sm:min-w-[90px] text-right whitespace-nowrap">
           ${isRunning
       ? formatTimeRemaining(task.duration * 60 - elapsedSeconds)
-      : formatTimeRemaining(task.duration * 60)
+      : formatTimeRemaining(taskLeftSeconds(task))
     }
         </p>
         </div>
@@ -1077,13 +1090,15 @@ function createTaskCardElement(task, index) {
       ? `<button class="complete-task-btn size-8 flex items-center justify-center text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 rounded-md transition-colors" title="Kész vagyok" data-task-id="${task.id}">
             <span class="material-symbols-outlined text-xl">check_circle</span>
           </button>`
-      : ''
+      : `<button class="start-task-btn size-8 flex items-center justify-center text-primary hover:bg-primary/10 rounded-md transition-colors" title="${isPlaying ? 'Ezt csinálom most (a futó feladat megáll)' : 'Indítás ezzel a feladattal'}" data-task-id="${task.id}">
+            <span class="material-symbols-outlined text-xl">play_circle</span>
+          </button>`
     }
         <div class="flex flex-col sm:flex-row items-center gap-0.5 sm:gap-3">
         <button class="duplicate-task-btn size-8 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-blue-100 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-400 rounded-md transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : ''}" ${isRunning ? 'disabled' : ''} data-task-id="${task.id}" title="Duplikálás">
           <span class="material-symbols-outlined text-xl">content_copy</span>
         </button>
-        <button class="edit-task-btn size-8 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : ''}" ${isRunning ? 'disabled' : ''} data-task-id="${task.id}">
+        <button class="edit-task-btn size-8 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md transition-colors" title="Szerkesztés" data-task-id="${task.id}">
           <span class="material-symbols-outlined text-xl">edit</span>
         </button>
         <button class="delete-task-btn size-8 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : ''}" ${isRunning ? 'disabled' : ''} data-task-id="${task.id}">
@@ -1132,6 +1147,23 @@ function createTaskCardElement(task, index) {
     });
   }
 
+  // Futó feladat: idő hozzáadása, újrakezdés; többi feladat: indítás most
+  [
+    ['.add-time-btn', function () { addTimeToRunningTask(task.id, 5); }],
+    ['.restart-running-btn', function () { restartRunningTask(task.id); }],
+    ['.start-task-btn', function () { startTaskNow(task.id); }]
+  ].forEach(([sel, action]) => {
+    const btn = card.querySelector(sel);
+    if (!btn) return;
+    const handler = function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    };
+    btn.addEventListener('click', handler);
+    btn.addEventListener('touchend', handler);
+  });
+
   const duplicateBtn = card.querySelector('.duplicate-task-btn');
   if (duplicateBtn && !isRunning) {
     duplicateBtn.addEventListener('click', function (e) {
@@ -1147,7 +1179,7 @@ function createTaskCardElement(task, index) {
   }
 
   const editBtn = card.querySelector('.edit-task-btn');
-  if (editBtn && !isRunning) {
+  if (editBtn) {
     editBtn.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -1202,7 +1234,15 @@ function createBreakCardElement(task, index, isActive) {
     timeDisplay = formatBreakDuration(breakSec);
   }
 
+  // Aktív szünet: a háttér sáv a hátralévő idővel együtt fogy
+  const breakRemainingPct = isActive && breakDurationSeconds > 0
+    ? Math.max(0, Math.min(100, (breakDurationSeconds - breakElapsedSeconds) / breakDurationSeconds * 100))
+    : 0;
+
   card.innerHTML = `
+    ${isActive
+      ? `<div class="absolute inset-y-0 left-0 pointer-events-none" style="width: ${breakRemainingPct}%; background-color: rgba(250, 204, 21, 0.3);"></div>`
+      : ''}
     <div class="relative px-4 py-2 flex items-center justify-between gap-3">
       <div class="flex items-center gap-2 flex-1">
         <span class="material-symbols-outlined text-gray-400 dark:text-gray-500 text-base">coffee</span>
@@ -1760,7 +1800,7 @@ function editTask(taskId) {
 }
 
 // Szerkesztett feladat mentése
-function saveEditedTask() {
+async function saveEditedTask() {
   const taskId = document.getElementById('editTaskId').value;
   const name = document.getElementById('editTaskName').value.trim();
   const hours = parseInt(document.getElementById('editTaskHours').value) || 0;
@@ -1781,9 +1821,27 @@ function saveEditedTask() {
 
   const task = currentProject.tasks.find(t => t.id === taskId);
   if (task) {
+    const runningTask = getRunningTask();
+    const isRunningTask = !!(runningTask && runningTask.id === taskId);
+
+    if (isRunningTask && duration * 60 <= elapsedSeconds) {
+      if (!confirm(`Az új időtartam (${duration} perc) nem több az eddig eltelt időnél, így a feladat azonnal befejeződik.\n\nFolytatod?`)) {
+        return;
+      }
+    }
+
     task.name = name;
     task.duration = duration;
     task.note = note;
+
+    if (isRunningTask) {
+      rearmSoundsForRemaining(duration * 60 - elapsedSeconds);
+      task.progress = Math.min((elapsedSeconds / (duration * 60)) * 100, 100);
+      document.getElementById('currentTaskName').textContent = name;
+    } else if (task.spentSeconds) {
+      task.spentSeconds = Math.min(task.spentSeconds, duration * 60);
+      task.progress = Math.min((task.spentSeconds / (duration * 60)) * 100, 100);
+    }
 
     saveCurrentProject();
     hideEditTaskModal();
@@ -1791,6 +1849,8 @@ function saveEditedTask() {
 
     if (isPlaying && projectStartTime) {
       updateEndTime();
+      saveProjectState();
+      saveCurrentProject();
     }
   }
 }
@@ -1813,6 +1873,12 @@ function moveTask() {
     return;
   }
 
+  const runningTask = getRunningTask();
+  if (runningTask && runningTask.id === taskId) {
+    alert('A futó feladat nem mozgatható át. Előbb indíts el egy másik feladatot, vagy fejezd be.');
+    return;
+  }
+
   const projects = getProjects();
   const targetProject = projects.find(p => p.id === targetProjectId);
 
@@ -1821,6 +1887,7 @@ function moveTask() {
     return;
   }
 
+  delete task.spentSeconds;
   currentProject.tasks = currentProject.tasks.filter(t => t.id !== taskId);
   targetProject.tasks.push(task);
 
@@ -2117,7 +2184,7 @@ function updateEndTime() {
     // Szünetben: hátralévő szünet + összes aktív feladat + jövőbeli szünetek
     remainingSeconds += Math.max(0, breakDurationSeconds - breakElapsedSeconds);
     for (let i = 0; i < activeTasks.length; i++) {
-      remainingSeconds += activeTasks[i].duration * 60;
+      remainingSeconds += taskLeftSeconds(activeTasks[i]);
     }
     for (let i = 0; i < activeTasks.length - 1; i++) {
       remainingSeconds += getBreakDurationForTask(activeTasks[i]);
@@ -2128,7 +2195,7 @@ function updateEndTime() {
         const currentTask = activeTasks[i];
         remainingSeconds += (currentTask.duration * 60) - elapsedSeconds;
       } else {
-        remainingSeconds += activeTasks[i].duration * 60;
+        remainingSeconds += taskLeftSeconds(activeTasks[i]);
       }
     }
     // Hátralévő szünetek hozzáadása
@@ -2310,6 +2377,7 @@ function stopProject(skipConfirmation = false) {
       if (!task.completed) {
         task.progress = 0;
       }
+      delete task.spentSeconds;
     });
   }
 
@@ -2364,7 +2432,7 @@ function resyncFromWallClock() {
       breakElapsedSeconds = breakDurationSeconds;
       endBreak();
       if (!isPlaying) return; // közben nem maradt több feladat
-      segmentStartTime = new Date(new Date().getTime() - overshootMs);
+      segmentStartTime = new Date(segmentStartTime.getTime() - overshootMs);
       cascaded = true;
       continue;
     }
@@ -2384,7 +2452,7 @@ function resyncFromWallClock() {
     elapsedSeconds = totalSeconds;
     completeCurrentTask();
     if (!isPlaying) return; // a projekt közben befejeződött
-    segmentStartTime = new Date(new Date().getTime() - overshootMs);
+    segmentStartTime = new Date(segmentStartTime.getTime() - overshootMs);
     cascaded = true;
   }
 
@@ -2529,6 +2597,7 @@ function completeCurrentTask() {
 
   currentTask.completed = true;
   currentTask.progress = 100;
+  delete currentTask.spentSeconds;
 
   console.log('✅ Feladat befejezve:', currentTask.name);
 
@@ -2580,9 +2649,7 @@ function completeCurrentTask() {
       console.log('☕ Szünet indítva:', formatBreakDuration(breakSec));
     } else {
       currentTaskIndex = 0;
-      elapsedSeconds = 0;
-      segmentStartTime = new Date();
-      resetSounds();
+      beginCurrentTaskSegment(Date.now());
 
       document.getElementById('currentTaskName').textContent =
         remainingActiveTasks[0].name;
@@ -2600,6 +2667,144 @@ function completeCurrentTask() {
   initSortable();
 }
 
+// ---- Futó feladat műveletei: másik feladat indítása, idő hozzáadása, újrakezdés ----
+
+// Egy feladat hátralévő ideje (mp). Félbehagyott feladatnál (spentSeconds)
+// az eddig eltöltött idő levonódik, így onnan folytatódik.
+function taskLeftSeconds(task) {
+  return Math.max(0, task.duration * 60 - (task.spentSeconds || 0));
+}
+
+// Az aktuális feladat szegmensének indítása: ha korábban félbehagytuk,
+// onnan folytatódik. baseMs: a fali órás "most" (szüneteltetve a szünet kezdete).
+function beginCurrentTaskSegment(baseMs) {
+  const task = currentProject.tasks.filter(t => !t.completed)[currentTaskIndex];
+  const spent = task ? Math.min(task.spentSeconds || 0, task.duration * 60) : 0;
+  elapsedSeconds = spent;
+  segmentStartTime = new Date(baseMs - spent * 1000);
+  resetSounds();
+  if (spent > 0) {
+    // A már elmúlt jelzéseket ne játssza le újra folytatáskor
+    const remaining = task.duration * 60 - spent;
+    soundsPlayed.tenMin = remaining < 600;
+    soundsPlayed.fiveMin = remaining < 300;
+    soundsPlayed.oneMin = remaining < 60;
+    soundsPlayed.lastTwelve = remaining <= 11;
+  }
+}
+
+// Ha nőtt a hátralévő idő, a még előttünk álló jelzések újra szólhassanak
+function rearmSoundsForRemaining(remaining) {
+  if (remaining > 600) soundsPlayed.tenMin = false;
+  if (remaining > 300) soundsPlayed.fiveMin = false;
+  if (remaining > 60) soundsPlayed.oneMin = false;
+  if (remaining > 11) soundsPlayed.lastTwelve = false;
+}
+
+function getRunningTask() {
+  if (!isPlaying || isOnBreak) return null;
+  return currentProject.tasks.filter(t => !t.completed)[currentTaskIndex] || null;
+}
+
+// Feladat áthelyezése a futó/következő helyre az aktív listában
+function moveTaskToCurrentSlot(taskId) {
+  const active = currentProject.tasks.filter(t => !t.completed);
+  const idx = active.findIndex(t => t.id === taskId);
+  if (idx === -1) return;
+  const [task] = active.splice(idx, 1);
+  active.splice(Math.max(0, currentTaskIndex), 0, task);
+  const completed = currentProject.tasks.filter(t => t.completed);
+  currentProject.tasks = [...active, ...completed];
+  pendingTaskFlipHint = { from: null, raise: new Set(['t:' + taskId]) };
+}
+
+// Másik feladat indítása: a futó feladat megáll (az állása megmarad),
+// a kiválasztott a lista elejére kerül és elindul / onnan folytatódik.
+function startTaskNow(taskId) {
+  const target = currentProject.tasks.find(t => t.id === taskId && !t.completed);
+  if (!target) return;
+
+  if (!isPlaying) {
+    moveTaskToCurrentSlot(taskId);
+    saveCurrentProject();
+    loadProjectData();
+    startProject();
+    return;
+  }
+
+  const running = getRunningTask();
+  if (running && running.id === taskId) return;
+
+  if (isPaused) resumeProject();
+
+  if (isOnBreak) {
+    // A szünet véget ér, a kiválasztott feladat indul
+    isOnBreak = false;
+    breakDurationSeconds = 0;
+    breakElapsedSeconds = 0;
+  } else if (running) {
+    running.spentSeconds = elapsedSeconds;
+    running.progress = Math.min((elapsedSeconds / (running.duration * 60)) * 100, 100);
+  }
+
+  moveTaskToCurrentSlot(taskId);
+  currentTaskIndex = Math.max(0, currentTaskIndex);
+  beginCurrentTaskSegment(Date.now());
+
+  document.getElementById('currentTaskStatus').textContent = 'Fut';
+  document.getElementById('currentTaskName').textContent = target.name;
+  console.log('🔀 Feladatváltás:', running ? running.name : '(szünet)', '→', target.name);
+
+  updateEndTime();
+  saveProjectState();
+  saveCurrentProject();
+  loadProjectData();
+  initSortable();
+}
+
+// Idő hozzáadása a futó feladathoz
+function addTimeToRunningTask(taskId, minutes) {
+  const task = getRunningTask();
+  if (!task || task.id !== taskId) return;
+
+  task.duration += minutes;
+  rearmSoundsForRemaining(task.duration * 60 - elapsedSeconds);
+  task.progress = Math.min((elapsedSeconds / (task.duration * 60)) * 100, 100);
+
+  updateEndTime();
+  saveProjectState();
+  saveCurrentProject();
+  loadProjectData();
+  console.log(`⏱️ +${minutes} perc:`, task.name);
+}
+
+// A futó feladat újrakezdése (az időzítő visszaáll az elejére)
+async function restartRunningTask(taskId) {
+  const task = getRunningTask();
+  if (!task || task.id !== taskId) return;
+
+  if (!confirm(`Újrakezded a(z) "${task.name}" feladatot?\n\nAz időzítő visszaáll az elejére.`)) {
+    return;
+  }
+
+  // A kérdés közben a feladat lejárhatott / átválthatott
+  const still = getRunningTask();
+  if (!still || still.id !== taskId) return;
+
+  task.spentSeconds = 0;
+  task.progress = 0;
+  elapsedSeconds = 0;
+  segmentStartTime = new Date(isPaused && pauseStartTime ? pauseStartTime.getTime() : Date.now());
+  resetSounds();
+
+  updateEndTime();
+  saveProjectState();
+  saveCurrentProject();
+  loadProjectData();
+  initSortable();
+  console.log('🔁 Feladat újrakezdve:', task.name);
+}
+
 // Szünet átugrása — a következő feladat azonnal indul
 function skipBreak() {
   if (!isOnBreak || !isPlaying) return;
@@ -2609,7 +2814,7 @@ function skipBreak() {
   if (!isPlaying) return;
   if (wasPaused && pauseStartTime) {
     // Szüneteltetve ugrottunk: a feladat a folytatáskor induljon 0-ról
-    segmentStartTime = new Date(pauseStartTime.getTime());
+    segmentStartTime = new Date(pauseStartTime.getTime() - elapsedSeconds * 1000);
     document.getElementById('currentTaskStatus').textContent = 'Szüneteltetve';
     saveProjectState();
   }
@@ -2622,9 +2827,6 @@ function endBreak() {
   isOnBreak = false;
   breakDurationSeconds = 0;
   breakElapsedSeconds = 0;
-  elapsedSeconds = 0;
-  segmentStartTime = new Date();
-  resetSounds();
 
   const activeTasks = currentProject.tasks.filter(t => !t.completed);
 
@@ -2634,6 +2836,7 @@ function endBreak() {
   }
 
   currentTaskIndex = 0;
+  beginCurrentTaskSegment(Date.now());
   document.getElementById('currentTaskStatus').textContent = 'Fut';
   document.getElementById('currentTaskName').textContent =
     activeTasks[0].name;
@@ -2841,7 +3044,7 @@ function updateTaskStartTimes() {
           // Ha szünetben vagyunk, a szünet hátralévő ideje + az összes közbülső feladat és szünet
           accumulatedSeconds += Math.max(0, breakDurationSeconds - breakElapsedSeconds);
           for (let i = currentTaskIndex; i < index; i++) {
-            accumulatedSeconds += activeTasks[i].duration * 60;
+            accumulatedSeconds += taskLeftSeconds(activeTasks[i]);
             if (i < index - 1) {
               accumulatedSeconds += getBreakDurationForTask(activeTasks[i]);
             }
@@ -2853,7 +3056,7 @@ function updateTaskStartTimes() {
           accumulatedSeconds += getBreakDurationForTask(currentTask);
 
           for (let i = currentTaskIndex + 1; i < index; i++) {
-            accumulatedSeconds += activeTasks[i].duration * 60;
+            accumulatedSeconds += taskLeftSeconds(activeTasks[i]);
             if (i < index - 1) {
               accumulatedSeconds += getBreakDurationForTask(activeTasks[i]);
             }
@@ -2878,7 +3081,7 @@ function updateTaskStartTimes() {
 
       let accumulatedSeconds = 0;
       for (let i = 0; i < index; i++) {
-        accumulatedSeconds += activeTasks[i].duration * 60;
+        accumulatedSeconds += taskLeftSeconds(activeTasks[i]);
         // Szünetek hozzáadása (minden feladat után, kivéve az utolsó előtti)
         if (i < index - 1 || index < activeTasks.length) {
           accumulatedSeconds += getBreakDurationForTask(activeTasks[i]);
@@ -2939,6 +3142,7 @@ function restartCurrentProject() {
   currentProject.tasks.forEach(task => {
     task.completed = false;
     task.progress = 0;
+    delete task.spentSeconds;
   });
 
   // Lokális változók visszaállítása
@@ -2979,6 +3183,7 @@ function restartSingleTask(taskId) {
   // Feladat visszaállítása
   task.completed = false;
   task.progress = 0;
+  delete task.spentSeconds;
 
   // Ha a projekt befejezettként volt megjelölve, visszaállítjuk
   if (currentProject.completed) {
@@ -3208,6 +3413,7 @@ function batchCompleteTasks() {
     if (taskIds.has(t.id) && !t.completed) {
       t.completed = true;
       t.progress = 100;
+      delete t.spentSeconds;
     }
   });
 

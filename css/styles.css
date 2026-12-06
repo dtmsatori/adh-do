@@ -222,3 +222,59 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
 }
+
+/* Érintőképernyő (telefon, tablet): nagyobb, ujjal is jól nyomható gombok
+   a feladatkártyákon. Egérrel használva a kompakt méret marad. */
+@media (pointer: coarse) {
+  /* Mozgatás fel / le nyilak (kijelölés után) */
+  #tasksList .task-move-arrows {
+    margin-top: -0.25rem;
+    margin-bottom: -0.25rem;
+    gap: 4px;
+  }
+  #tasksList .task-move-up-btn,
+  #tasksList .task-move-down-btn {
+    width: 44px;
+    height: 40px;
+    border-radius: 0.5rem;
+    background-color: rgba(127, 127, 127, 0.12);
+  }
+  #tasksList .task-move-up-btn .material-symbols-outlined,
+  #tasksList .task-move-down-btn .material-symbols-outlined {
+    font-size: 30px;
+  }
+
+  /* Ikon gombok: indítás, kész, duplikálás, szerkesztés, törlés */
+  #tasksList .start-task-btn,
+  #tasksList .complete-task-btn,
+  #tasksList .duplicate-task-btn,
+  #tasksList .edit-task-btn,
+  #tasksList .delete-task-btn {
+    width: 42px;
+    height: 42px;
+  }
+  #tasksList .start-task-btn .material-symbols-outlined,
+  #tasksList .complete-task-btn .material-symbols-outlined {
+    font-size: 30px;
+  }
+  #tasksList .duplicate-task-btn .material-symbols-outlined,
+  #tasksList .edit-task-btn .material-symbols-outlined,
+  #tasksList .delete-task-btn .material-symbols-outlined {
+    font-size: 24px;
+  }
+
+  /* Szöveges gombok: +5 perc, Újrakezdés, szünet átugrása */
+  #tasksList .add-time-btn,
+  #tasksList .restart-running-btn,
+  #tasksList .skip-break-btn {
+    min-height: 42px;
+    padding: 8px 14px;
+    font-size: 15px;
+    border-radius: 0.6rem;
+  }
+  #tasksList .add-time-btn .material-symbols-outlined,
+  #tasksList .restart-running-btn .material-symbols-outlined,
+  #tasksList .skip-break-btn .material-symbols-outlined {
+    font-size: 20px;
+  }
+}
