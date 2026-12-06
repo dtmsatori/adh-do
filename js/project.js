@@ -1033,7 +1033,22 @@ function createTaskCardElement(task, index) {
     ${isRunning
       ? `<div class="absolute inset-y-0 left-0 pointer-events-none" style="width: ${remainingWidth}%; background-color: ${task.color}; opacity: 0.14;"></div>`
       : ''}
-    <div class="relative p-4 flex items-center justify-between gap-2 sm:gap-4">
+    ${isRunning
+      ? `<div class="relative px-4 pt-4 break-words hyphens-auto">
+          <p class="font-bold text-green-700 dark:text-green-400">${task.name}</p>
+          ${task.note ? `<p class="text-sm text-gray-500 dark:text-gray-400 mt-1">${formatNoteHtml(task.note)}</p>` : ''}
+          <div class="flex flex-wrap items-center gap-2 mt-2">
+            <p class="text-sm text-green-600 dark:text-green-400 font-semibold mr-1">${isPaused ? 'Szüneteltetve' : 'Folyamatban...'}</p>
+            <button type="button" class="add-time-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap text-green-800 dark:text-green-300 bg-green-100 dark:bg-green-900/40 hover:bg-green-200 dark:hover:bg-green-800/60 transition-colors" title="5 perc hozzáadása">
+              <span class="material-symbols-outlined text-base">more_time</span>+5 perc
+            </button>
+            <button type="button" class="restart-running-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap text-orange-700 dark:text-orange-300 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-800/50 transition-colors" title="Feladat újrakezdése">
+              <span class="material-symbols-outlined text-base">restart_alt</span>Újrakezdés
+            </button>
+          </div>
+        </div>`
+      : ''}
+    <div class="relative ${isRunning ? 'px-4 pb-4 pt-2' : 'p-4'} flex items-center justify-between gap-2 sm:gap-4">
       <div class="flex items-center gap-3 flex-1 min-w-0">
         <span class="material-symbols-outlined text-gray-400 dark:text-gray-500 cursor-grab drag-handle ${isRunning ? 'opacity-50 cursor-not-allowed' : ''}">drag_indicator</span>
         <div class="task-move-arrows hidden flex-col items-center shrink-0 -my-2">
@@ -1046,28 +1061,9 @@ function createTaskCardElement(task, index) {
         </div>
         <input type="checkbox" class="task-checkbox w-5 h-5 rounded border-gray-300 dark:border-gray-600 text-primary focus:ring-primary cursor-pointer shrink-0 ${isRunning ? 'opacity-50 pointer-events-none' : ''}" data-task-id="${task.id}" ${isRunning ? 'disabled' : ''}>
         <div class="flex-1 min-w-0 break-words hyphens-auto">
-          <p class="font-bold ${isRunning
-      ? 'text-green-700 dark:text-green-400'
-      : 'text-gray-800 dark:text-gray-200'
-    }">${task.name}</p>
-          ${task.note
-      ? `<p class="text-sm text-gray-500 dark:text-gray-400 mt-1">${formatNoteHtml(task.note)}</p>`
-      : ''
-    }
-          ${isRunning
-      ? `<p class="text-sm text-green-600 dark:text-green-400 mt-1 font-semibold">${isPaused ? 'Szüneteltetve' : 'Folyamatban...'}</p>
-          <div class="flex flex-wrap items-center gap-2 mt-2">
-            <button type="button" class="add-time-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-green-800 dark:text-green-300 bg-green-100 dark:bg-green-900/40 hover:bg-green-200 dark:hover:bg-green-800/60 transition-colors" title="5 perc hozzáadása">
-              <span class="material-symbols-outlined text-base">more_time</span>+5 perc
-            </button>
-            <button type="button" class="restart-running-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-orange-700 dark:text-orange-300 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-800/50 transition-colors" title="Feladat újrakezdése">
-              <span class="material-symbols-outlined text-base">restart_alt</span>Újrakezdés
-            </button>
-          </div>`
-      : (task.spentSeconds > 0
-        ? `<p class="text-sm text-amber-600 dark:text-amber-400 mt-1 font-semibold">⏸ Félbehagyva, innen folytatódik</p>`
-        : '')
-    }
+          ${isRunning ? '' : `<p class="font-bold text-gray-800 dark:text-gray-200">${task.name}</p>
+          ${task.note ? `<p class="text-sm text-gray-500 dark:text-gray-400 mt-1">${formatNoteHtml(task.note)}</p>` : ''}
+          ${task.spentSeconds > 0 ? `<p class="text-sm text-amber-600 dark:text-amber-400 mt-1 font-semibold">⏸ Félbehagyva, innen folytatódik</p>` : ''}`}
         </div>
       </div>
       <div class="flex items-center gap-2 sm:gap-3 shrink-0">
