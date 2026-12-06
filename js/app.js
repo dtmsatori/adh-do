@@ -468,3 +468,67 @@ const Motion = (function () {
 
   return { flip };
 })();
+
+// Befejezett feladaton ténylegesen eltöltött idő (mp). Régi, mérés nélkül
+// befejezett feladatoknál a tervezett időtartam.
+function taskWorkedSeconds(task) {
+  return typeof task.actualSeconds === 'number' ? task.actualSeconds : task.duration * 60;
+}
+
+// Eltelt idő olvasható formában: 1ó 5p · 12p 30mp · 45mp
+function formatWorkedTime(seconds) {
+  const total = Math.max(0, Math.round(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}ó ${m}p`;
+  if (m > 0) return s > 0 ? `${m}p ${s}mp` : `${m}p`;
+  return `${s}mp`;
+}
+
+// ---- Területek (kategóriák): feladatonként egy, a statisztikához ----
+
+// HTML-be írt felhasználói szöveg biztonságossá tétele
+function escapeHtml(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Az összes projektben használt területek, a leggyakoribb elöl
+function getAllCategories() {
+  const counts = new Map();
+  getProjects().forEach(p => (p.tasks || []).forEach(t => {
+    if (t.category) counts.set(t.category, (counts.get(t.category) || 0) + 1);
+  }));
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'hu'))
+    .map(e => e[0]);
+}
+
+// Beírt terület egységesítése: szóközök rendbetétele, és ha már létezik
+// (kis-nagybetűtől függetlenül), a meglévő írásmód használata
+function normalizeCategory(name) {
+  const clean = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const existing = getAllCategories().find(c => c.toLowerCase() === clean.toLowerCase());
+  return existing || clean;
+}
+
+// Állandó szín a terület nevéből (nem kell kézzel beállítani)
+function categoryHue(name) {
+  let h = 0;
+  const s = String(name || '');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+  return h;
+}
+function categoryColor(name, alpha) {
+  const hue = categoryHue(name);
+  return alpha == null ? `hsl(${hue} 65% 50%)` : `hsl(${hue} 65% 50% / ${alpha})`;
+}
+
+// Kis színes címke a feladatkártyákra
+function categoryBadgeHtml(name) {
+  if (!name) return '';
+  return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap align-middle" style="color: ${categoryColor(name)}; background-color: ${categoryColor(name, 0.14)}; border: 1px solid ${categoryColor(name, 0.4)};">${escapeHtml(name)}</span>`;
+}

@@ -278,3 +278,14 @@ button:disabled {
     font-size: 20px;
   }
 }
+
+/* Érintőképernyő: terület-választó és időszak gombok */
+@media (pointer: coarse) {
+  .category-chip,
+  #categoryPeriods .period-btn {
+    min-height: 42px;
+    padding-left: 16px;
+    padding-right: 16px;
+    font-size: 15px;
+  }
+}

@@ -935,12 +935,47 @@ function renderTasksRaw() {
 
   if (completedTasks.length > 0) {
     completedSection.classList.remove('hidden');
+    const totalEl = document.getElementById('completedTotalTime');
+    if (totalEl) {
+      const workedTotal = completedTasks.reduce((sum, t) => sum + taskWorkedSeconds(t), 0);
+      totalEl.textContent = 'Összesen: ' + formatWorkedTime(workedTotal);
+    }
     completedTasks.forEach(task => {
       const completedCard = createCompletedTaskCard(task);
       completedTasksList.appendChild(completedCard);
     });
   } else {
     completedSection.classList.add('hidden');
+  }
+}
+
+// Terület választó: a mező alatt a már használt területek, koppintásra
+// beíródnak (újabb koppintásra törlődnek)
+function renderCategoryChips(inputId, chipsId) {
+  const input = document.getElementById(inputId);
+  const box = document.getElementById(chipsId);
+  if (!input || !box) return;
+  const cats = getAllCategories();
+  const current = input.value.trim().toLowerCase();
+  box.classList.toggle('hidden', cats.length === 0);
+  box.innerHTML = cats.map(c => {
+    const active = c.toLowerCase() === current;
+    const style = active
+      ? `background-color: ${categoryColor(c)}; border-color: ${categoryColor(c)}; color: #fff;`
+      : `background-color: ${categoryColor(c, 0.1)}; border-color: ${categoryColor(c, 0.45)}; color: ${categoryColor(c)};`;
+    return `<button type="button" class="category-chip px-3 py-1.5 rounded-full border text-sm font-semibold transition-colors" data-cat="${escapeHtml(c)}" style="${style}">${escapeHtml(c)}</button>`;
+  }).join('');
+  box.querySelectorAll('.category-chip').forEach(btn => {
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      const c = btn.getAttribute('data-cat');
+      input.value = input.value.trim().toLowerCase() === c.toLowerCase() ? '' : c;
+      renderCategoryChips(inputId, chipsId);
+    });
+  });
+  if (!input.dataset.chipsBound) {
+    input.dataset.chipsBound = '1';
+    input.addEventListener('input', function () { renderCategoryChips(inputId, chipsId); });
   }
 }
 
@@ -1038,6 +1073,7 @@ function createTaskCardElement(task, index) {
           <p class="font-bold text-green-700 dark:text-green-400">${task.name}</p>
           ${task.note ? `<p class="text-sm text-gray-500 dark:text-gray-400 mt-1">${formatNoteHtml(task.note)}</p>` : ''}
           <div class="flex flex-wrap items-center gap-2 mt-2">
+            ${categoryBadgeHtml(task.category)}
             <p class="text-sm text-green-600 dark:text-green-400 font-semibold mr-1">${isPaused ? 'Szüneteltetve' : 'Folyamatban...'}</p>
             <button type="button" class="add-time-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap text-green-800 dark:text-green-300 bg-green-100 dark:bg-green-900/40 hover:bg-green-200 dark:hover:bg-green-800/60 transition-colors" title="5 perc hozzáadása">
               <span class="material-symbols-outlined text-base">more_time</span>+5 perc
@@ -1062,6 +1098,7 @@ function createTaskCardElement(task, index) {
         <input type="checkbox" class="task-checkbox w-5 h-5 rounded border-gray-300 dark:border-gray-600 text-primary focus:ring-primary cursor-pointer shrink-0 ${isRunning ? 'opacity-50 pointer-events-none' : ''}" data-task-id="${task.id}" ${isRunning ? 'disabled' : ''}>
         <div class="flex-1 min-w-0 break-words hyphens-auto">
           ${isRunning ? '' : `<p class="font-bold text-gray-800 dark:text-gray-200">${task.name}</p>
+          ${task.category ? `<div class="mt-1">${categoryBadgeHtml(task.category)}</div>` : ''}
           ${task.note ? `<p class="text-sm text-gray-500 dark:text-gray-400 mt-1">${formatNoteHtml(task.note)}</p>` : ''}
           ${task.spentSeconds > 0 ? `<p class="text-sm text-amber-600 dark:text-amber-400 mt-1 font-semibold">⏸ Félbehagyva, innen folytatódik</p>` : ''}`}
         </div>
@@ -1345,7 +1382,8 @@ function createCompletedTaskCard(task) {
       <div class="flex items-center gap-3 flex-1 min-w-0">
         <span class="material-symbols-outlined text-gray-400 dark:text-gray-500">drag_indicator</span>
         <p class="font-medium text-gray-500 dark:text-gray-400 line-through truncate">${task.name}</p>
-        <span class="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap shrink-0">${formatTime(task.duration)}</span>
+        ${categoryBadgeHtml(task.category)}
+        <span class="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap shrink-0" title="${typeof task.actualSeconds === 'number' ? 'Ténylegesen eltelt idő' : 'Tervezett idő'}">${formatWorkedTime(taskWorkedSeconds(task))}</span>
       </div>
       <div class="flex items-center gap-2">
         <button class="restart-task-btn size-8 flex items-center justify-center text-orange-500 dark:text-orange-400 hover:bg-orange-100 dark:hover:bg-orange-900/30 rounded-md transition-colors" title="Újra elvégzés" data-task-id="${task.id}">
@@ -1595,6 +1633,7 @@ function reorderTasks(oldIndex, newIndex, movedId, dropRect) {
 function showAddTaskModal(insertIndex) {
   pendingInsertIndex = typeof insertIndex === 'number' ? insertIndex : null;
   document.getElementById('addTaskModal').classList.remove('hidden');
+  renderCategoryChips('taskCategory', 'taskCategoryChips');
   const nameInput = document.getElementById('taskName');
   if (nameInput) nameInput.focus();
 }
@@ -1688,6 +1727,7 @@ function hideAddTaskModal() {
   document.getElementById('taskHours').value = '0';
   document.getElementById('taskMinutes').value = '3';
   document.getElementById('taskNote').value = '';
+  document.getElementById('taskCategory').value = '';
   pendingInsertIndex = null;
 }
 
@@ -1697,6 +1737,7 @@ function addTask() {
   const hours = parseInt(document.getElementById('taskHours').value) || 0;
   const minutes = parseInt(document.getElementById('taskMinutes').value) || 0;
   const note = document.getElementById('taskNote').value.trim();
+  const category = normalizeCategory(document.getElementById('taskCategory').value);
 
   if (!name) {
     alert('Kérlek add meg a feladat nevét!');
@@ -1715,6 +1756,7 @@ function addTask() {
     name: name,
     duration: duration,
     note: note,
+    category: category,
     color: getAvailableColor(usedColors),
     completed: false,
     progress: 0
@@ -1785,6 +1827,8 @@ function editTask(taskId) {
   document.getElementById('editTaskHours').value = hours;
   document.getElementById('editTaskMinutes').value = minutes;
   document.getElementById('editTaskNote').value = task.note || '';
+  document.getElementById('editTaskCategory').value = task.category || '';
+  renderCategoryChips('editTaskCategory', 'editTaskCategoryChips');
 
   const targetSelect = document.getElementById('editTaskTargetProject');
   targetSelect.innerHTML = '<option value="">Válassz projektet...</option>';
@@ -1829,6 +1873,7 @@ async function saveEditedTask() {
     task.name = name;
     task.duration = duration;
     task.note = note;
+    task.category = normalizeCategory(document.getElementById('editTaskCategory').value);
 
     if (isRunningTask) {
       rearmSoundsForRemaining(duration * 60 - elapsedSeconds);
@@ -1950,6 +1995,7 @@ function hideEditTaskModal() {
   document.getElementById('editTaskHours').value = '0';
   document.getElementById('editTaskMinutes').value = '30';
   document.getElementById('editTaskNote').value = '';
+  document.getElementById('editTaskCategory').value = '';
   document.getElementById('editTaskTargetProject').value = '';
 
   // Mozgatás/másolás szekció becsukása
@@ -2593,6 +2639,8 @@ function completeCurrentTask() {
 
   currentTask.completed = true;
   currentTask.progress = 100;
+  currentTask.actualSeconds = Math.max(0, Math.round(elapsedSeconds));
+  currentTask.completedAt = new Date().toISOString();
   delete currentTask.spentSeconds;
 
   console.log('✅ Feladat befejezve:', currentTask.name);
@@ -3139,6 +3187,8 @@ function restartCurrentProject() {
     task.completed = false;
     task.progress = 0;
     delete task.spentSeconds;
+    delete task.actualSeconds;
+    delete task.completedAt;
   });
 
   // Lokális változók visszaállítása
@@ -3180,6 +3230,8 @@ function restartSingleTask(taskId) {
   task.completed = false;
   task.progress = 0;
   delete task.spentSeconds;
+  delete task.actualSeconds;
+  delete task.completedAt;
 
   // Ha a projekt befejezettként volt megjelölve, visszaállítjuk
   if (currentProject.completed) {
@@ -3210,6 +3262,7 @@ function duplicateTask(taskId) {
     name: task.name,
     duration: task.duration,
     note: task.note || '',
+    category: task.category || '',
     color: getAvailableColor(usedColors),
     completed: false,
     progress: 0
@@ -3409,6 +3462,8 @@ function batchCompleteTasks() {
     if (taskIds.has(t.id) && !t.completed) {
       t.completed = true;
       t.progress = 100;
+      t.completedAt = new Date().toISOString();
+      if (t.spentSeconds > 0) t.actualSeconds = Math.round(t.spentSeconds);
       delete t.spentSeconds;
     }
   });
@@ -3593,6 +3648,8 @@ function showAddMultipleTasksModal() {
   document.getElementById('addMultipleTasksModal').classList.remove('hidden');
   document.getElementById('multipleTasksInput').value = '';
   document.getElementById('multipleTasksPreview').textContent = '';
+  document.getElementById('multiTaskCategory').value = '';
+  renderCategoryChips('multiTaskCategory', 'multiTaskCategoryChips');
   document.getElementById('multipleTasksInput').focus();
 }
 
@@ -3726,6 +3783,7 @@ function addMultipleTasks() {
 
   const usedColors = currentProject.tasks.map(t => t.color);
   const newTasks = [];
+  const multiCategory = normalizeCategory(document.getElementById('multiTaskCategory').value);
 
   parsed.forEach(taskData => {
     const newTask = {
@@ -3733,6 +3791,7 @@ function addMultipleTasks() {
       name: taskData.name,
       duration: taskData.duration,
       note: taskData.note || '',
+      category: multiCategory,
       color: getAvailableColor(usedColors),
       completed: false,
       progress: 0

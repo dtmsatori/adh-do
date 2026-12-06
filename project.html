@@ -256,7 +256,7 @@
 
                     <!-- Completed Tasks Section -->
                     <div id="completedTasksSection" class="mt-8 hidden">
-                        <h3 class="text-lg font-bold text-gray-600 dark:text-gray-400 mb-4">Befejezett feladatok</h3>
+                        <h3 class="text-lg font-bold text-gray-600 dark:text-gray-400 mb-4 flex items-baseline justify-between gap-3"><span>Befejezett feladatok</span><span id="completedTotalTime" class="text-sm font-semibold whitespace-nowrap" title="Munkával eltelt idő összesen"></span></h3>
                         <div id="completedTasksList" class="flex flex-col gap-3 opacity-60">
                             <!-- Completed tasks will be loaded here -->
                         </div>
@@ -297,6 +297,10 @@
                     </div>
                 </div>
             </div>
+
+            <label for="taskCategory" class="text-sm text-gray-600 dark:text-gray-400 mb-2 block">Terület (opcionális)</label>
+            <input id="taskCategory" type="text" autocomplete="off" placeholder="pl. Munka, Otthon, Tanulás" class="w-full h-12 px-4 mb-2 bg-gray-100 dark:bg-[#1c2127] text-gray-900 dark:text-white border border-gray-200 dark:border-[#3b4754] rounded-lg">
+            <div id="taskCategoryChips" class="flex flex-wrap gap-2 mb-4"></div>
 
             <textarea id="taskNote" placeholder="Megjegyzés (opcionális)"
                 class="w-full min-h-[100px] px-4 py-3 mb-1 bg-gray-100 dark:bg-[#1c2127] text-gray-900 dark:text-white border border-gray-200 dark:border-[#3b4754] rounded-lg resize-none"></textarea>
@@ -349,6 +353,10 @@
                 <code class="bg-gray-200 dark:bg-gray-700 px-1.5 py-0.5 rounded">*dőlt*</code>,
                 <code class="bg-gray-200 dark:bg-gray-700 px-1.5 py-0.5 rounded">__aláhúzott__</code>
             </p>
+            <label for="multiTaskCategory" class="text-sm text-gray-600 dark:text-gray-400 mb-2 block">Terület (mindegyik új feladatra, opcionális)</label>
+            <input id="multiTaskCategory" type="text" autocomplete="off" placeholder="pl. Munka, Otthon, Tanulás" class="w-full h-12 px-4 mb-2 bg-gray-100 dark:bg-[#1c2127] text-gray-900 dark:text-white border border-gray-200 dark:border-[#3b4754] rounded-lg">
+            <div id="multiTaskCategoryChips" class="flex flex-wrap gap-2 mb-4"></div>
+
             <textarea id="multipleTasksInput" placeholder='Tervezés (30) "**Fontos**, ne hagyd ki"; Kódolás (60); Tesztelés (15) "Csak *gyors* teszt"'
                 class="w-full min-h-[140px] px-4 py-3 mb-2 bg-gray-100 dark:bg-[#1c2127] text-gray-900 dark:text-white border border-gray-200 dark:border-[#3b4754] rounded-lg resize-none font-mono text-sm"></textarea>
             <p id="multipleTasksPreview" class="text-xs text-gray-400 dark:text-gray-500 mb-4 min-h-[20px]"></p>
@@ -394,6 +402,10 @@
                     </div>
                 </div>
             </div>
+
+            <label for="editTaskCategory" class="text-sm text-gray-600 dark:text-gray-400 mb-2 block">Terület (opcionális)</label>
+            <input id="editTaskCategory" type="text" autocomplete="off" placeholder="pl. Munka, Otthon, Tanulás" class="w-full h-12 px-4 mb-2 bg-gray-100 dark:bg-[#1c2127] text-gray-900 dark:text-white border border-gray-200 dark:border-[#3b4754] rounded-lg">
+            <div id="editTaskCategoryChips" class="flex flex-wrap gap-2 mb-4"></div>
 
             <textarea id="editTaskNote" placeholder="Megjegyzés (opcionális)"
                 class="w-full min-h-[100px] px-4 py-3 mb-1 bg-gray-100 dark:bg-[#1c2127] text-gray-900 dark:text-white border border-gray-200 dark:border-[#3b4754] rounded-lg resize-none"></textarea>
