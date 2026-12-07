@@ -531,7 +531,7 @@ function setupProjectEventListeners() {
     taskMinutesDec.addEventListener('click', function (e) {
       e.preventDefault();
       const input = document.getElementById('taskMinutes');
-      input.value = Math.max(0, parseInt(input.value || 0) - 1);
+      input.value = Math.max(0, parseInt(input.value || 0) - 5);
     });
   }
   const taskMinutesInc = document.getElementById('taskMinutesInc');
@@ -539,7 +539,7 @@ function setupProjectEventListeners() {
     taskMinutesInc.addEventListener('click', function (e) {
       e.preventDefault();
       const input = document.getElementById('taskMinutes');
-      input.value = Math.min(59, parseInt(input.value || 0) + 1);
+      input.value = Math.min(59, parseInt(input.value || 0) + 5);
     });
   }
 
@@ -565,7 +565,7 @@ function setupProjectEventListeners() {
     editTaskMinutesDec.addEventListener('click', function (e) {
       e.preventDefault();
       const input = document.getElementById('editTaskMinutes');
-      input.value = Math.max(0, parseInt(input.value || 0) - 1);
+      input.value = Math.max(0, parseInt(input.value || 0) - 5);
     });
   }
   const editTaskMinutesInc = document.getElementById('editTaskMinutesInc');
@@ -573,7 +573,7 @@ function setupProjectEventListeners() {
     editTaskMinutesInc.addEventListener('click', function (e) {
       e.preventDefault();
       const input = document.getElementById('editTaskMinutes');
-      input.value = Math.min(59, parseInt(input.value || 0) + 1);
+      input.value = Math.min(59, parseInt(input.value || 0) + 5);
     });
   }
 
@@ -604,6 +604,13 @@ function setupProjectEventListeners() {
     editProjectInfoStartInc.addEventListener('click', function (e) {
       e.preventDefault();
       adjustDateTimeInput('editProjectInfoStartDate', 15);
+    });
+  }
+  const editProjectInfoStartNow = document.getElementById('editProjectInfoStartNow');
+  if (editProjectInfoStartNow) {
+    editProjectInfoStartNow.addEventListener('click', function (e) {
+      e.preventDefault();
+      setDateTimeInputNow('editProjectInfoStartDate');
     });
   }
 }
@@ -3820,6 +3827,19 @@ function addMultipleTasks() {
   }
 
   console.log('📋 Több feladat hozzáadva:', parsed.length, 'db');
+}
+
+// Datetime-local input beállítása a jelenlegi időpontra (percre pontosan)
+function setDateTimeInputNow(inputId) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  input.value = `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
 // Datetime-local input értékének módosítása percekkel

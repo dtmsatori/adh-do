@@ -211,6 +211,14 @@ function setupDashboardEventListeners() {
     });
   }
 
+  const addProjectStartNow = document.getElementById('addProjectStartNow');
+  if (addProjectStartNow) {
+    addProjectStartNow.addEventListener('click', function (e) {
+      e.preventDefault();
+      setDateTimeInputNow('projectStartDate');
+    });
+  }
+
   // ---- Stepper gombok: Szerkesztés projekt kezdési időpont ----
   const editProjectStartDec = document.getElementById('editProjectStartDec');
   if (editProjectStartDec) {
@@ -224,6 +232,14 @@ function setupDashboardEventListeners() {
     editProjectStartInc.addEventListener('click', function (e) {
       e.preventDefault();
       adjustDateTimeInput('editProjectStartDate', 15);
+    });
+  }
+
+  const editProjectStartNow = document.getElementById('editProjectStartNow');
+  if (editProjectStartNow) {
+    editProjectStartNow.addEventListener('click', function (e) {
+      e.preventDefault();
+      setDateTimeInputNow('editProjectStartDate');
     });
   }
 
@@ -1159,6 +1175,19 @@ function addProject() {
     }
     finish();
   }
+}
+
+// Datetime-local input beállítása a jelenlegi időpontra (percre pontosan)
+function setDateTimeInputNow(inputId) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  input.value = `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
 // Datetime-local input értékének módosítása percekkel
