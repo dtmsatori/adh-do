@@ -858,7 +858,7 @@ function updateRemainingTime() {
 // feladatokat futás közben is lehessen mozgatni/szerkeszteni.
 function refreshTasksLive() {
   if (isDraggingTask || Date.now() < taskAnimUntil) return;
-  const checkedIds = Array.from(document.querySelectorAll('#tasksList .task-checkbox:checked'))
+  const checkedIds = Array.from(document.querySelectorAll('.task-checkbox:checked'))
     .map(cb => cb.getAttribute('data-task-id'));
   loadTasks(true, checkedIds);
 }
@@ -868,7 +868,7 @@ function refreshTasksLive() {
 function restoreTaskSelection(ids) {
   if (!ids || ids.length === 0) return;
   ids.forEach(id => {
-    const cb = document.querySelector(`#tasksList .task-checkbox[data-task-id="${id}"]`);
+    const cb = document.querySelector(`.task-checkbox[data-task-id="${id}"]`);
     if (cb && !cb.disabled) cb.checked = true;
   });
   updateBatchDeleteToolbar();
@@ -1402,15 +1402,17 @@ function createCompletedTaskCard(task) {
     <div class="absolute inset-0" style="background: linear-gradient(90deg, ${task.color}20 0%, transparent 100%);"></div>
     <div class="relative p-4 flex items-center justify-between gap-4">
       <div class="flex items-center gap-3 flex-1 min-w-0">
-        <span class="material-symbols-outlined text-gray-400 dark:text-gray-500">drag_indicator</span>
+        <input type="checkbox" class="task-checkbox completed-task-checkbox w-5 h-5 rounded border-gray-300 dark:border-gray-600 text-primary focus:ring-primary cursor-pointer shrink-0" data-task-id="${task.id}" title="Kijelölés (mozgatás, másolás, törlés)">
         <p class="font-medium text-gray-500 dark:text-gray-400 line-through truncate">${task.name}</p>
         ${categoryBadgeHtml(task.category)}
-        <span class="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap shrink-0" title="${typeof task.actualSeconds === 'number' ? 'Ténylegesen eltelt idő' : 'Tervezett idő'}">${formatWorkedTime(taskWorkedSeconds(task))}</span>
-        <button type="button" class="edit-worked-btn size-7 shrink-0 flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-primary hover:bg-primary/10 rounded-md transition-colors" title="Eltöltött idő módosítása">
-          <span class="material-symbols-outlined text-base">edit</span>
+        <button type="button" class="edit-worked-btn flex items-center gap-1 shrink-0 px-1.5 py-1 text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap hover:text-primary hover:bg-primary/10 rounded-md transition-colors" title="${typeof task.actualSeconds === 'number' ? 'Ténylegesen eltelt idő' : 'Tervezett idő'} – koppints a módosításhoz">
+          <span class="material-symbols-outlined text-base">schedule</span>${formatWorkedTime(taskWorkedSeconds(task))}
         </button>
       </div>
       <div class="flex items-center gap-2">
+        <button type="button" class="edit-completed-btn size-8 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md transition-colors" title="Szerkesztés (név, idő, jegyzet, terület, áthelyezés)">
+          <span class="material-symbols-outlined text-xl">edit</span>
+        </button>
         <button class="restart-task-btn size-8 flex items-center justify-center text-orange-500 dark:text-orange-400 hover:bg-orange-100 dark:hover:bg-orange-900/30 rounded-md transition-colors" title="Újra elvégzés" data-task-id="${task.id}">
           <span class="material-symbols-outlined text-xl">refresh</span>
         </button>
@@ -1419,7 +1421,33 @@ function createCompletedTaskCard(task) {
     </div>
   `;
 
-  // Ceruza: az eltöltött idő kézi módosítása
+  // Kijelölés: a közös műveletsávot (mozgatás, másolás, törlés) használja
+  const completedCb = card.querySelector('.task-checkbox');
+  if (completedCb) {
+    completedCb.addEventListener('change', function () {
+      updateBatchDeleteToolbar();
+    });
+  }
+
+  // Ceruza: a feladat teljes szerkesztése (ugyanaz az ablak, mint az aktívaknál)
+  const editCompletedBtn = card.querySelector('.edit-completed-btn');
+  if (editCompletedBtn) {
+    let lastEditTouch = 0;
+    editCompletedBtn.addEventListener('touchend', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      lastEditTouch = Date.now();
+      editTask(task.id);
+    });
+    editCompletedBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (Date.now() - lastEditTouch < 600) return;
+      editTask(task.id);
+    });
+  }
+
+  // Óra: az eltöltött idő kézi módosítása
   const editWorkedBtn = card.querySelector('.edit-worked-btn');
   if (editWorkedBtn) {
     let lastTouch = 0;
@@ -1973,7 +2001,7 @@ function moveTask() {
 
   delete task.spentSeconds;
   currentProject.tasks = currentProject.tasks.filter(t => t.id !== taskId);
-  targetProject.tasks.push(task);
+  insertTasksIntoProject(targetProject, [task]);
 
   const projectIndex = projects.findIndex(p => p.id === currentProject.id);
   const targetIndex = projects.findIndex(p => p.id === targetProjectId);
@@ -2013,15 +2041,15 @@ function copyTask() {
   }
 
   const usedColors = targetProject.tasks.map(t => t.color);
-  const taskCopy = {
+  const taskCopy = resetCopiedTask({
     ...task,
     id: generateUUID(),
     color: getAvailableColor(usedColors),
     completed: false,
     progress: 0
-  };
+  });
 
-  targetProject.tasks.push(taskCopy);
+  insertTasksIntoProject(targetProject, [taskCopy]);
 
   const targetIndex = projects.findIndex(p => p.id === targetProjectId);
   projects[targetIndex] = targetProject;
@@ -3678,6 +3706,13 @@ function updateBatchDeleteToolbar() {
     toolbar.style.display = 'flex';
     countEl.textContent = checkboxes.length;
 
+    // A "Kész" gomb csak akkor kell, ha van kijelölt, még nem kész feladat
+    const batchCompleteBtnEl = document.getElementById('batchCompleteBtn');
+    if (batchCompleteBtnEl) {
+      const anyActive = Array.from(checkboxes).some(cb => !cb.classList.contains('completed-task-checkbox'));
+      batchCompleteBtnEl.classList.toggle('hidden', !anyActive);
+    }
+
     // Populate batch target project dropdown
     const batchTargetSelect = document.getElementById('batchTargetProject');
     if (batchTargetSelect) {
@@ -3889,6 +3924,23 @@ function batchMoveToNewProject() {
   window.location.href = 'dashboard.html?' + params.toString();
 }
 
+// Feladatok beillesztése egy projektbe úgy, hogy a sorrend megmaradjon:
+// elöl a még nem kész feladatok, a végén a befejezettek
+function insertTasksIntoProject(targetProject, tasks) {
+  const active = targetProject.tasks.filter(t => !t.completed);
+  const done = targetProject.tasks.filter(t => t.completed);
+  tasks.forEach(t => (t.completed ? done : active).push(t));
+  targetProject.tasks = [...active, ...done];
+}
+
+// Másolatból a befejezéshez tartozó adatok törlése (a másolat újra elvégzendő)
+function resetCopiedTask(taskCopy) {
+  delete taskCopy.completedAt;
+  delete taskCopy.actualSeconds;
+  delete taskCopy.spentSeconds;
+  return taskCopy;
+}
+
 // Kijelölt feladatok mozgatása másik projektbe
 function batchMoveTasks() {
   const checkedBoxes = document.querySelectorAll('.task-checkbox:checked');
@@ -3916,9 +3968,7 @@ function batchMoveTasks() {
 
   // Feladatok mozgatása
   const tasksToMove = currentProject.tasks.filter(t => taskIds.includes(t.id));
-  tasksToMove.forEach(task => {
-    targetProject.tasks.push(task);
-  });
+  insertTasksIntoProject(targetProject, tasksToMove);
   currentProject.tasks = currentProject.tasks.filter(t => !taskIds.includes(t.id));
 
   const projectIndex = projects.findIndex(p => p.id === currentProject.id);
@@ -3974,15 +4024,15 @@ function batchCopyTasks() {
   let copiedCount = 0;
 
   tasksToCopy.forEach(task => {
-    const taskCopy = {
+    const taskCopy = resetCopiedTask({
       ...task,
       id: generateUUID(),
       color: getAvailableColor(usedColors),
       completed: false,
       progress: 0
-    };
+    });
     usedColors.push(taskCopy.color);
-    targetProject.tasks.push(taskCopy);
+    insertTasksIntoProject(targetProject, [taskCopy]);
     copiedCount++;
   });
 
