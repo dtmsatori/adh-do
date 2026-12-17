@@ -10,7 +10,7 @@
 //
 // Új kiadásnál a CACHE_VERSION növelésével a régi tároló törlődik.
 
-const CACHE_VERSION = 'adhdo-v15';
+const CACHE_VERSION = 'adhdo-v16';
 const LOCAL_CACHE = CACHE_VERSION + '-local';
 const CDN_CACHE = CACHE_VERSION + '-cdn';
 

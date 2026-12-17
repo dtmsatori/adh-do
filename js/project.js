@@ -266,6 +266,13 @@ function setupProjectEventListeners() {
   }
 
   // ---- Szünet beállítások ----
+  const askOnTimeUpCheckbox = document.getElementById('askOnTimeUpCheckbox');
+  if (askOnTimeUpCheckbox) {
+    askOnTimeUpCheckbox.addEventListener('change', function () {
+      setAskOnTimeUp(this.checked);
+    });
+  }
+
   const breakSettingsBtn = document.getElementById('breakSettingsBtn');
   if (breakSettingsBtn) {
     breakSettingsBtn.addEventListener('click', function (e) {
@@ -724,6 +731,10 @@ function loadProjectData() {
   updateTimeline();
   updateTimeLabels();
 
+  // Lejáratkori kérdés pipa
+  const askCb = document.getElementById('askOnTimeUpCheckbox');
+  if (askCb) askCb.checked = !!currentProject.askOnTimeUp;
+
   // Szünet gomb vizuális állapota
   const breakBtn = document.getElementById('breakSettingsBtn');
   if (breakBtn) {
@@ -1085,6 +1096,9 @@ function createTaskCardElement(task, index) {
             <button type="button" class="add-time-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap text-green-800 dark:text-green-300 bg-green-100 dark:bg-green-900/40 hover:bg-green-200 dark:hover:bg-green-800/60 transition-colors" title="5 perc hozzáadása">
               <span class="material-symbols-outlined text-base">more_time</span>+5 perc
             </button>
+            <button type="button" class="add-elapsed-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap text-blue-800 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/40 hover:bg-blue-200 dark:hover:bg-blue-800/60 transition-colors" title="Elfelejtettem elindítani: már eltelt idő hozzáadása">
+              <span class="material-symbols-outlined text-base">history</span>Eltelt idő
+            </button>
             <button type="button" class="restart-running-btn flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap text-orange-700 dark:text-orange-300 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-800/50 transition-colors" title="Feladat újrakezdése">
               <span class="material-symbols-outlined text-base">restart_alt</span>Újrakezdés
             </button>
@@ -1190,6 +1204,7 @@ function createTaskCardElement(task, index) {
   // Futó feladat: idő hozzáadása, újrakezdés; többi feladat: indítás most
   [
     ['.add-time-btn', function () { addTimeToRunningTask(task.id, 5); }],
+    ['.add-elapsed-btn', function () { showAddElapsedModal(task.id); }],
     ['.restart-running-btn', function () { restartRunningTask(task.id); }],
     ['.start-task-btn', function () { startTaskNow(task.id); }]
   ].forEach(([sel, action]) => {
@@ -1391,6 +1406,9 @@ function createCompletedTaskCard(task) {
         <p class="font-medium text-gray-500 dark:text-gray-400 line-through truncate">${task.name}</p>
         ${categoryBadgeHtml(task.category)}
         <span class="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap shrink-0" title="${typeof task.actualSeconds === 'number' ? 'Ténylegesen eltelt idő' : 'Tervezett idő'}">${formatWorkedTime(taskWorkedSeconds(task))}</span>
+        <button type="button" class="edit-worked-btn size-7 shrink-0 flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-primary hover:bg-primary/10 rounded-md transition-colors" title="Eltöltött idő módosítása">
+          <span class="material-symbols-outlined text-base">edit</span>
+        </button>
       </div>
       <div class="flex items-center gap-2">
         <button class="restart-task-btn size-8 flex items-center justify-center text-orange-500 dark:text-orange-400 hover:bg-orange-100 dark:hover:bg-orange-900/30 rounded-md transition-colors" title="Újra elvégzés" data-task-id="${task.id}">
@@ -1400,6 +1418,24 @@ function createCompletedTaskCard(task) {
       </div>
     </div>
   `;
+
+  // Ceruza: az eltöltött idő kézi módosítása
+  const editWorkedBtn = card.querySelector('.edit-worked-btn');
+  if (editWorkedBtn) {
+    let lastTouch = 0;
+    editWorkedBtn.addEventListener('touchend', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      lastTouch = Date.now();
+      showEditWorkedTimeModal(task.id);
+    });
+    editWorkedBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (Date.now() - lastTouch < 600) return;
+      showEditWorkedTimeModal(task.id);
+    });
+  }
 
   // Event listener az újraindítás gombhoz
   const restartBtn = card.querySelector('.restart-task-btn');
@@ -2497,6 +2533,14 @@ function resyncFromWallClock() {
       break;
     }
 
+    // Ha be van kapcsolva, lejáratkor nem váltunk automatikusan: megkérdezzük,
+    // kész-e a feladat, vagy kell még idő. Addig az óra 0-n áll.
+    if (currentProject.askOnTimeUp) {
+      elapsedSeconds = totalSeconds;
+      showTimeUpPrompt(currentTask);
+      break;
+    }
+
     const overshootMs = elapsedMs - totalSeconds * 1000;
     elapsedSeconds = totalSeconds;
     completeCurrentTask();
@@ -2827,6 +2871,327 @@ function addTimeToRunningTask(taskId, minutes) {
   saveCurrentProject();
   loadProjectData();
   console.log(`⏱️ +${minutes} perc:`, task.name);
+}
+
+// Eltelt idő hozzáadása a futó feladathoz (ha későn indítottuk el, de már
+// dolgoztunk rajta). Az időt levonja a hátralévőből, és beszámít a
+// statisztikába (actualSeconds), mert a szegmens kezdetét tolja vissza.
+function showAddElapsedModal(taskId) {
+  const task = getRunningTask();
+  if (!task || task.id !== taskId) return;
+  const old = document.getElementById('addElapsedModal');
+  if (old) old.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'addElapsedModal';
+  modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50';
+  const quick = [5, 10, 15, 20, 30, 45, 60];
+  modal.innerHTML = `
+    <div class="bg-white dark:bg-gray-900 rounded-xl shadow-xl w-full max-w-sm p-6 flex flex-col gap-4">
+      <div>
+        <h3 class="text-xl font-bold">Eltelt idő hozzáadása</h3>
+        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Mennyi ideje csinálod már a feladatot, mielőtt elindítottad? Ennyivel csökken a hátralévő idő, és beszámít a statisztikába.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        ${quick.map(m => `<button type="button" data-min="${m}" class="elapsed-quick px-3 py-1.5 rounded-md text-sm font-semibold bg-gray-100 dark:bg-gray-800 hover:bg-primary/15 transition-colors">${m} p</button>`).join('')}
+      </div>
+      <div class="flex items-center justify-center gap-3">
+        <button type="button" id="addElapsedDec" class="size-10 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700"><span class="material-symbols-outlined">remove</span></button>
+        <input id="addElapsedMinutes" type="number" min="1" max="1440" value="10" inputmode="numeric"
+          class="w-24 text-center text-2xl font-bold rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800">
+        <span class="font-medium">perc</span>
+        <button type="button" id="addElapsedInc" class="size-10 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700"><span class="material-symbols-outlined">add</span></button>
+      </div>
+      <p id="addElapsedHint" class="text-sm text-center text-gray-500 dark:text-gray-400"></p>
+      <div class="flex gap-2 justify-end">
+        <button type="button" id="addElapsedCancel" class="px-4 py-2 rounded-lg font-semibold bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">Mégse</button>
+        <button type="button" id="addElapsedOk" class="px-4 py-2 rounded-lg font-semibold text-white bg-primary hover:bg-primary/90">Hozzáadás</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+
+  const input = modal.querySelector('#addElapsedMinutes');
+  const hint = modal.querySelector('#addElapsedHint');
+  const close = () => modal.remove();
+  const readMin = () => Math.max(0, Math.min(1440, parseInt(input.value, 10) || 0));
+  const refreshHint = () => {
+    const t = getRunningTask();
+    if (!t) { hint.textContent = ''; return; }
+    const left = Math.max(0, t.duration * 60 - elapsedSeconds);
+    const after = left - readMin() * 60;
+    hint.textContent = after > 0
+      ? 'Hátralévő idő utána: ' + formatTimeRemaining(after)
+      : 'Ez eléri a hátralévő időt: a feladat befejeződik.';
+  };
+  const bind = (el, fn) => {
+    el.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(); });
+  };
+
+  modal.querySelectorAll('.elapsed-quick').forEach(b => bind(b, () => { input.value = b.dataset.min; refreshHint(); }));
+  bind(modal.querySelector('#addElapsedDec'), () => { input.value = Math.max(1, readMin() - 1); refreshHint(); });
+  bind(modal.querySelector('#addElapsedInc'), () => { input.value = Math.min(1440, readMin() + 1); refreshHint(); });
+  input.addEventListener('input', refreshHint);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); modal.querySelector('#addElapsedOk').click(); } });
+  bind(modal.querySelector('#addElapsedCancel'), close);
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+  bind(modal.querySelector('#addElapsedOk'), () => {
+    const minutes = readMin();
+    if (minutes <= 0) { input.focus(); return; }
+    close();
+    addElapsedToRunningTask(taskId, minutes);
+  });
+
+  refreshHint();
+  input.focus();
+  input.select();
+}
+
+async function addElapsedToRunningTask(taskId, minutes) {
+  const ask = typeof adhConfirm === 'function' ? adhConfirm : (m) => Promise.resolve(confirm(m));
+  let task = getRunningTask();
+  if (!task || task.id !== taskId) return;
+
+  const addSec = minutes * 60;
+  const leftSec = task.duration * 60 - elapsedSeconds;
+  const finishes = addSec >= leftSec;
+
+  if (finishes) {
+    if (!await ask(`A hozzáadott ${minutes} perc eléri a hátralévő időt (${formatTimeRemaining(Math.max(0, leftSec))}), így a(z) "${task.name}" feladat befejeződik.\n\nFolytatod?`)) {
+      return;
+    }
+    task = getRunningTask();
+    if (!task || task.id !== taskId) return;
+  }
+
+  if (isPaused) {
+    // Szüneteltetve a fali órás szinkron nem fut, ezért közvetlenül is léptetünk
+    if (finishes) resumeProject();
+  }
+  if (segmentStartTime) segmentStartTime = new Date(segmentStartTime.getTime() - addSec * 1000);
+  elapsedSeconds += addSec;
+  console.log(`⏪ Eltelt idő hozzáadva: +${minutes} perc:`, task.name);
+
+  if (finishes) {
+    // A statisztikába a ténylegesen eltöltött idő kerül (a tervezettnél több is lehet)
+    completeCurrentTask();
+    if (typeof adhPushTimer === 'function') adhPushTimer();
+    return;
+  }
+
+  // A már elmúlt jelzések ne szóljanak egyszerre
+  const remaining = task.duration * 60 - elapsedSeconds;
+  if (remaining < 600) soundsPlayed.tenMin = true;
+  if (remaining < 300) soundsPlayed.fiveMin = true;
+  if (remaining < 60) soundsPlayed.oneMin = true;
+  task.progress = Math.min((elapsedSeconds / (task.duration * 60)) * 100, 100);
+
+  updateEndTime();
+  saveProjectState();
+  saveCurrentProject();
+  loadProjectData();
+  initSortable();
+  updateTimeLabels();
+  if (typeof adhPushTimer === 'function') adhPushTimer();
+}
+
+// ---- Lejáratkori kérdés: kész vagy, vagy kell még idő? ----
+
+// A futó feladat valódi, fali óra szerinti eltelt ideje (mp) — lejárat után
+// is tovább nő, amíg a kérdésre nem válaszolsz.
+function realElapsedOfSegment() {
+  if (!segmentStartTime) return elapsedSeconds;
+  const base = isPaused && pauseStartTime ? pauseStartTime.getTime() : Date.now();
+  return Math.max(0, Math.floor((base - segmentStartTime.getTime()) / 1000));
+}
+
+// A kérdés ablaka csak addig marad nyitva, amíg ugyanaz a feladat jár le
+function timeUpPromptStillValid(taskId) {
+  const t = getRunningTask();
+  return !!(t && t.id === taskId && currentProject.askOnTimeUp &&
+    realElapsedOfSegment() >= t.duration * 60);
+}
+
+function showTimeUpPrompt(task) {
+  const existing = document.getElementById('timeUpModal');
+  if (existing && existing.dataset.taskId === String(task.id)) return;
+  if (existing) existing.remove();
+
+  playSound('completed.mp3');
+  if (window.adhDesktop && typeof adhDesktop.notify === 'function') {
+    adhDesktop.notify('Lejárt az idő: ' + task.name + '. Kész vagy, vagy kell még idő?', true);
+  }
+
+  const modal = document.createElement('div');
+  modal.id = 'timeUpModal';
+  modal.dataset.taskId = String(task.id);
+  modal.className = 'fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50';
+  const quick = [5, 10, 15, 20, 30];
+  modal.innerHTML = `
+    <div class="bg-white dark:bg-gray-900 rounded-xl shadow-xl w-full max-w-sm p-6 flex flex-col gap-4">
+      <div>
+        <h3 class="text-xl font-bold flex items-center gap-2"><span class="material-symbols-outlined text-orange-500">alarm</span>Lejárt az idő</h3>
+        <p class="font-medium mt-2 break-words">${escapeHtml(task.name)}</p>
+        <p id="timeUpOver" class="text-sm text-gray-500 dark:text-gray-400 mt-1"></p>
+      </div>
+      <button type="button" id="timeUpDone" class="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg font-semibold text-white bg-green-600 hover:bg-green-700">
+        <span class="material-symbols-outlined">check_circle</span>Kész vagyok
+      </button>
+      <div class="border-t border-gray-200 dark:border-gray-700 pt-4 flex flex-col gap-3">
+        <p class="text-sm font-semibold">Kell még idő?</p>
+        <div class="flex flex-wrap gap-2">
+          ${quick.map(m => `<button type="button" data-min="${m}" class="timeup-quick px-3 py-1.5 rounded-md text-sm font-semibold bg-gray-100 dark:bg-gray-800 hover:bg-primary/15 transition-colors">+${m} p</button>`).join('')}
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="timeUpMinutes" type="number" min="1" max="1440" value="10" inputmode="numeric"
+            class="w-24 text-center text-xl font-bold rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800">
+          <span class="font-medium">perc</span>
+          <button type="button" id="timeUpExtend" class="ml-auto flex items-center gap-1 px-4 py-2 rounded-lg font-semibold text-white bg-primary hover:bg-primary/90">
+            <span class="material-symbols-outlined text-lg">more_time</span>Plusz idő
+          </button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+
+  const taskId = task.id;
+  const overEl = modal.querySelector('#timeUpOver');
+  const input = modal.querySelector('#timeUpMinutes');
+  let ticker = null;
+  const close = () => { if (ticker) clearInterval(ticker); modal.remove(); };
+  const refresh = () => {
+    if (!document.body.contains(modal)) { if (ticker) clearInterval(ticker); return; }
+    if (!timeUpPromptStillValid(taskId)) { close(); return; }
+    const t = getRunningTask();
+    const over = realElapsedOfSegment() - t.duration * 60;
+    overEl.textContent = over > 0 ? 'Túllépés: ' + formatWorkedTime(over) : 'A tervezett idő letelt.';
+  };
+  ticker = setInterval(refresh, 1000);
+  refresh();
+
+  const bind = (el, fn) => {
+    el.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(); });
+  };
+  const extend = (minutes) => {
+    minutes = Math.max(0, Math.min(1440, parseInt(minutes, 10) || 0));
+    if (minutes <= 0) { input.focus(); return; }
+    close();
+    extendExpiredTask(taskId, minutes);
+  };
+
+  bind(modal.querySelector('#timeUpDone'), () => { close(); finishExpiredTask(taskId); });
+  modal.querySelectorAll('.timeup-quick').forEach(b => bind(b, () => extend(b.dataset.min)));
+  bind(modal.querySelector('#timeUpExtend'), () => extend(input.value));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); extend(input.value); } });
+}
+
+// "Kész vagyok": a feladat a valódi eltöltött idővel (túllépéssel együtt) zárul
+function finishExpiredTask(taskId) {
+  const task = getRunningTask();
+  if (!task || task.id !== taskId) return;
+  if (isPaused) resumeProject();
+  elapsedSeconds = realElapsedOfSegment();
+  console.log('✅ Lejárat után kész:', task.name, elapsedSeconds, 'mp');
+  completeCurrentTask();
+  if (typeof adhPushTimer === 'function') adhPushTimer();
+}
+
+// "Plusz idő": a megadott perc mostantól számít (a túllépés is munkaidő)
+function extendExpiredTask(taskId, minutes) {
+  const task = getRunningTask();
+  if (!task || task.id !== taskId) return;
+  const real = realElapsedOfSegment();
+  task.duration = Math.max(task.duration, Math.ceil(real / 60)) + minutes;
+  elapsedSeconds = real;
+  rearmSoundsForRemaining(task.duration * 60 - elapsedSeconds);
+  task.progress = Math.min((elapsedSeconds / (task.duration * 60)) * 100, 100);
+  console.log(`⏱️ Lejárat után +${minutes} perc:`, task.name);
+
+  updateEndTime();
+  saveProjectState();
+  saveCurrentProject();
+  loadProjectData();
+  initSortable();
+  updateTimeLabels();
+  if (typeof adhPushTimer === 'function') adhPushTimer();
+}
+
+// Projekt opció: lejáratkor kérdezzen-e
+function setAskOnTimeUp(enabled) {
+  currentProject.askOnTimeUp = !!enabled;
+  saveCurrentProject();
+  console.log('❓ Lejáratkori kérdés:', currentProject.askOnTimeUp ? 'be' : 'ki');
+  if (!enabled) {
+    const m = document.getElementById('timeUpModal');
+    if (m) m.remove();
+  }
+  // Ha épp lejárt feladat vár, kikapcsoláskor a szokásos módon továbblép
+  resyncFromWallClock();
+}
+
+// ---- Befejezett feladat eltöltött idejének módosítása (ceruza) ----
+function showEditWorkedTimeModal(taskId) {
+  const task = currentProject.tasks.find(t => t.id === taskId && t.completed);
+  if (!task) return;
+  const old = document.getElementById('editWorkedModal');
+  if (old) old.remove();
+
+  const cur = Math.max(0, Math.round(taskWorkedSeconds(task)));
+  const h0 = Math.floor(cur / 3600);
+  const m0 = Math.floor((cur % 3600) / 60);
+  const s0 = cur % 60;
+
+  const modal = document.createElement('div');
+  modal.id = 'editWorkedModal';
+  modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50';
+  const field = (id, val, max, label) => `
+    <label class="flex flex-col items-center gap-1">
+      <input id="${id}" type="number" min="0" max="${max}" value="${val}" inputmode="numeric"
+        class="w-20 text-center text-2xl font-bold rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800">
+      <span class="text-sm text-gray-500 dark:text-gray-400">${label}</span>
+    </label>`;
+  modal.innerHTML = `
+    <div class="bg-white dark:bg-gray-900 rounded-xl shadow-xl w-full max-w-sm p-6 flex flex-col gap-4">
+      <div>
+        <h3 class="text-xl font-bold">Eltöltött idő módosítása</h3>
+        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1 break-words">${escapeHtml(task.name)}</p>
+      </div>
+      <div class="flex items-start justify-center gap-3">
+        ${field('editWorkedH', h0, 99, 'óra')}
+        ${field('editWorkedM', m0, 59, 'perc')}
+        ${field('editWorkedS', s0, 59, 'mp')}
+      </div>
+      <p class="text-xs text-center text-gray-500 dark:text-gray-400">Tervezett idő: ${task.duration} perc. A statisztikába a módosított idő kerül.</p>
+      <div class="flex gap-2 justify-end">
+        <button type="button" id="editWorkedCancel" class="px-4 py-2 rounded-lg font-semibold bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">Mégse</button>
+        <button type="button" id="editWorkedOk" class="px-4 py-2 rounded-lg font-semibold text-white bg-primary hover:bg-primary/90">Mentés</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+
+  const close = () => modal.remove();
+  const num = (id, max) => Math.max(0, Math.min(max, parseInt(modal.querySelector('#' + id).value, 10) || 0));
+  const bind = (el, fn) => {
+    el.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(); });
+  };
+  const save = () => {
+    const total = num('editWorkedH', 99) * 3600 + num('editWorkedM', 59) * 60 + num('editWorkedS', 59);
+    close();
+    task.actualSeconds = total;
+    saveCurrentProject();
+    loadProjectData();
+    initSortable();
+    console.log('✏️ Eltöltött idő módosítva:', task.name, total, 'mp');
+  };
+
+  bind(modal.querySelector('#editWorkedCancel'), close);
+  bind(modal.querySelector('#editWorkedOk'), save);
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+  modal.querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); save(); }
+  }));
+  const first = modal.querySelector('#editWorkedM');
+  first.focus();
+  first.select();
 }
 
 // A futó feladat újrakezdése (az időzítő visszaáll az elejére)
